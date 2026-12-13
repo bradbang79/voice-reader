@@ -380,11 +380,42 @@ function decodeAudio(u) {   // WAV면 헤더를 떼고 PCM만, 아니면 그대�
     while (o + 8 <= u.length) {
       const id = tag(o), size = v.getUint32(o + 4, true);
       if (id === "fmt ") rate = v.getUint32(o + 12, true);
-      if (id === "data") return { pcm: u.subarray(o + 8, Math.min(u.length, o + 8 + size)), rate, wav: true };
+      if (id === "data") { const e = Math.min(u.length, o + 8 + size); return { pcm: u.subarray(o + 8, e - ((e - o - 8) & 1)), rate, wav: true }; }
       o += 8 + size + (size & 1);
     }
   }
   return { pcm: u, rate: RATE };
+}
+
+// 조각 끝의 치직거리는 잡음·무음을 잘라내고, 앞뒤를 부드럽게 줄여 '틱' 소리를 없앤다
+function cleanEdges(bytes, rate) {
+  const n = bytes.length >> 1;
+  if (n < rate * 0.2) return bytes;
+  const src = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + n * 2));
+  const win = Math.round(rate * 0.02), nw = Math.floor(n / win);
+  const rms = [], zcr = [];
+  for (let w = 0; w < nw; w++) {
+    let e = 0, z = 0;
+    for (let i = w * win; i < (w + 1) * win; i++) { e += src[i] * src[i]; if (i && (src[i] ^ src[i - 1]) < 0) z++; }
+    rms.push(Math.sqrt(e / win)); zcr.push(z / win);
+  }
+  const loud = rms.filter(x => x > 300).sort((a, b) => a - b);
+  const speech = loud.length ? loud[Math.floor(loud.length * 0.9)] : 1000;   // 말소리 크기 기준 (큰 쪽)
+  // 끝에서부터: 조용하거나, '치직'(소리는 작고 떨림이 심한) 구간이면 잘라냄 (최대 3초)
+  let end = nw;
+  while (end > 0 && nw - end < 150) {
+    const w = end - 1;
+    const silent = rms[w] < speech * 0.06;
+    const hiss = zcr[w] > 0.3 && rms[w] < speech * 0.7;
+    if (!(silent || hiss)) break;
+    end--;
+  }
+  let len = Math.min(n, (end + 3) * win);   // 말 끝 뒤 0.06초 여유
+  const out = src.slice(0, len);
+  const fin = Math.min(len, Math.round(rate * 0.01)), fout = Math.min(len, Math.round(rate * 0.08));
+  for (let i = 0; i < fin; i++) out[i] = out[i] * i / fin;
+  for (let i = 0; i < fout; i++) out[len - 1 - i] = out[len - 1 - i] * i / fout;
+  return new Uint8Array(out.buffer);
 }
 
 function wav(chunks, rate) {
@@ -414,7 +445,7 @@ async function generate(preview) {
     progress(0);
     for (let i = 0; i < chunks.length; i++) {
       status(chunks.length > 1 ? `음성 만드는 중… ${i + 1} / ${chunks.length} 조각\n(화면을 끄거나 다른 앱으로 가지 마세요)` : "음성 만드는 중…");
-      const r = await ttsChunk(chunks[i]); out.push(r.pcm); rate = r.rate;
+      const r = await ttsChunk(chunks[i]); out.push(cleanEdges(r.pcm, r.rate)); rate = r.rate;
       progress((i + 1) / chunks.length);
     }
     lastBlob = wav(out, rate);
