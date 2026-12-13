@@ -125,7 +125,7 @@ const VOICES = {
   Achernar:["여","부드러움"], Gacrux:["여","성숙함"], Pulcherrima:["여","적극적"], Vindemiatrix:["여","온화함"],
   Sulafat:["여","따뜻함"],
 };
-const DEFAULT_STYLE = "차분하고 따뜻한 톤으로, 또박또박 여유 있게 읽어 주세요.";
+const DEFAULT_STYLE = "차분하고 따뜻하게, 여유 있는 속도로";
 const $ = id => document.getElementById(id);
 const store = window.localStorage;
 
@@ -233,7 +233,7 @@ async function callGemini(m, body, tries = 4) {
   for (let i = 0; ; i++) {
     let r;
     try {
-      r = await fetch(API(m), { method:"POST", headers:{ "Content-Type":"application/json", "x-goog-api-key": key() }, body: JSON.stringify(body) });
+      r = await fetch(m.startsWith("http") ? m : API(m), { method:"POST", headers:{ "Content-Type":"application/json", "x-goog-api-key": key() }, body: JSON.stringify(body) });
     } catch (e) {
       if (i < tries) { await sleep(4000); continue; }
       throw new Error("인터넷 연결을 확인해 주세요. (" + e.message + ")");
@@ -286,7 +286,7 @@ ${catalog}
 다음 JSON으로만 답하세요:
 {"summary": "성별·연령대·음높이·음색·말 속도·호흡 특징을 한국어 2~3문장으로",
  "voice": "위 목록의 이름 하나", "alternatives": ["두 번째 후보", "세 번째 후보"],
- "style": "TTS에 줄 낭독 지시문. 한국어 한두 문장. 연령대·성별 느낌, 톤 높낮이, 음색, 속도, 쉬는 방식, 말끝 처리, 감정 온도를 구체적으로"}`;
+ "style": "TTS에 줄 짧은 낭독 스타일. 한국어 20자 안팎의 짧은 구절 하나 (예: 낮고 따뜻하게, 천천히 또박또박). 긴 문장 금지"}`;
     const am = await analysisModel();
     const res = await callGemini(am, {
       contents: [{ parts: [media, { text: prompt }] }],
@@ -327,18 +327,64 @@ function splitScript(text, limit = CHUNK) {
   return merged;
 }
 
+// 최신 TTS는 보낸 글자를 전부 그대로 읽으므로, 스타일은 별도 칸(speech_metadata)으로만 보내고 text에는 대본만 넣는다.
+let useInteractions = true;
 async function ttsChunk(text) {
-  const style = $("style").value.trim();
-  const prompt = style ? `다음 한국어 대본을 이런 느낌으로 소리 내어 읽어 주세요: ${style}\n지시문은 읽지 말고 아래 대본만 읽으세요.\n\n${text}` : text;
-  const res = await callGemini(await ttsModel(), {
-    contents: [{ parts: [{ text: prompt }] }],
+  const style = $("style").value.trim(), voice = $("voice").value, m = await ttsModel();
+  if (useInteractions) {
+    try {
+      const content = { type: "text", text };
+      if (style) content.annotations = [{ type: "speech_metadata", style }];
+      const res = await callGemini("https://generativelanguage.googleapis.com/v1beta/interactions", {
+        model: m,
+        input: [{ type: "user_input", content: [content] }],
+        response_format: { type: "audio" },
+        generation_config: { speech_config: [{ voice }] },
+      }, 2);
+      const data = findAudio(res);
+      if (!data) throw new Error("no audio");
+      return decodeAudio(unb64(data));
+    } catch (e) {
+      if (/권한 없음|사용량 한도|인터넷/.test(e.message)) throw e;   // 키·한도 문제는 그대로 알림
+      useInteractions = false;                                 // 이 방식이 안 되면 아래 방식으로
+    }
+  }
+  // 예비 방식: 스타일 없이 대본만 보냄 (지시문을 읽어 버리는 일이 없도록)
+  const res = await callGemini(m, {
+    contents: [{ parts: [{ text }] }],
     generationConfig: { responseModalities: ["AUDIO"],
-      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: $("voice").value } } } },
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
   });
   const part = res?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-  if (!part) throw new Error("Gemini가 음성을 돌려주지 않았습니다. 대본 내용이나 스타일 문장을 조금 바꿔 다시 해 보세요.\n" + JSON.stringify(res).slice(0, 200));
-  const m = /rate=(\d+)/.exec(part.inlineData.mimeType || "");
-  return { pcm: unb64(part.inlineData.data), rate: m ? +m[1] : RATE };
+  if (!part) throw new Error("Gemini가 음성을 돌려주지 않았습니다. 다시 해 보세요.\n" + JSON.stringify(res).slice(0, 200));
+  const out = decodeAudio(unb64(part.inlineData.data));
+  const r = /rate=(\d+)/.exec(part.inlineData.mimeType || "");
+  if (r && !out.wav) out.rate = +r[1];
+  return out;
+}
+function findAudio(res) {   // 응답 어디에 있든 audio 데이터 찾기 (steps[].content[].data 등)
+  let found = null;
+  (function walk(o) {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (typeof o.data === "string" && o.data.length > 100 && (o.type === "audio" || /audio/.test(o.mime_type || o.mimeType || ""))) found = o.data;
+    Object.values(o).forEach(walk);
+  })(res.output_audio || res);
+  return found;
+}
+function decodeAudio(u) {   // WAV면 헤더를 떼고 PCM만, 아니면 그대로
+  const tag = (o) => String.fromCharCode(u[o], u[o+1], u[o+2], u[o+3]);
+  if (u.length > 44 && tag(0) === "RIFF" && tag(8) === "WAVE") {
+    const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
+    let o = 12, rate = RATE;
+    while (o + 8 <= u.length) {
+      const id = tag(o), size = v.getUint32(o + 4, true);
+      if (id === "fmt ") rate = v.getUint32(o + 12, true);
+      if (id === "data") return { pcm: u.subarray(o + 8, Math.min(u.length, o + 8 + size)), rate, wav: true };
+      o += 8 + size + (size & 1);
+    }
+  }
+  return { pcm: u, rate: RATE };
 }
 
 function wav(chunks, rate) {
