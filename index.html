@@ -45,7 +45,7 @@
 <body>
 <header>
   <h1>🎙️ 대본 낭독기</h1>
-  <p>대본을 넣으면 내 목소리와 분위기가 비슷한 AI 음성으로 읽어 파일로 만들어 줍니다</p>
+  <p>대본을 넣으면 AI 음성으로 읽어서 음성 파일로 만들어 줍니다</p>
 </header>
 <main>
 
@@ -57,21 +57,13 @@
 </section>
 
 <section>
-  <h2><span class="n">2</span>내 목소리 분위기 맞추기 <small style="font-weight:400;color:var(--muted)">(처음 한 번만)</small></h2>
-  <label for="yt">유튜브 링크 (내 목소리가 나오는 공개 영상)</label>
-  <input id="yt" type="url" placeholder="https://www.youtube.com/watch?v=…">
-  <label>또는 녹음 파일 (음성녹음 앱 m4a 등, 30초~1분이면 충분)</label>
-  <div class="file"><input id="refFile" type="file" accept="audio/*,video/*"><span id="refName">눌러서 녹음 파일 선택</span></div>
-  <div class="gap"></div>
-  <button id="analyzeBtn" class="sub">목소리 분석해서 자동 설정</button>
-  <div id="aStatus" class="status"></div>
-  <p class="hint">AI 분석이라 누를 때마다 사용량(토큰)이 조금 듭니다. 결과는 이 휴대폰에 저장되니 처음 한 번만 누르면 됩니다.</p>
-  <p class="hint" id="analysis"></p>
-
+  <h2><span class="n">2</span>목소리 <small style="font-weight:400;color:var(--muted)">(그대로 두면 기본 설정)</small></h2>
   <label for="voice">AI 기본 음성</label>
   <select id="voice"></select>
   <label for="style">읽는 스타일 (자유롭게 고쳐도 됩니다)</label>
-  <textarea id="style" rows="3"></textarea>
+  <textarea id="style" rows="4"></textarea>
+  <div class="gap"></div>
+  <button id="resetBtn" class="sub">기본 목소리·스타일로 되돌리기</button>
   <details style="margin-top:8px"><summary>고급 설정</summary>
     <label for="model">음성 모델</label>
     <select id="model">
@@ -80,38 +72,6 @@
     <label for="modelCustom">다른 모델 이름 직접 입력 (비워두면 위 선택 사용)</label>
     <input id="modelCustom" type="text" placeholder="예: gemini-3-flash-tts" spellcheck="false">
   </details>
-</section>
-
-<section id="cloneSec">
-  <h2><span class="n">★</span>진짜 내 목소리 만들기 <small style="font-weight:400;color:var(--muted)">(선택)</small></h2>
-  <p class="hint" style="margin-top:0">위의 '비슷한 음성' 대신, 녹음한 <b>본인 목소리 그대로</b> 읽게 합니다. 구글 규정상
-- 반드시 <b>목소리 주인(성인 본인)</b>이 직접 녹음해야 합니다 (유튜브·다른 사람 목소리·AI 음성은 안 됨)
-- <b>결제가 연결된 유료 API 키</b>(Tier 1 이상)가 필요합니다
-- 조용한 곳에서, 두 녹음을 같은 휴대폰·같은 장소에서 해 주세요</p>
-
-  <label>① 목소리 샘플 — 아무 대본이나 평소처럼 <b>10~30초</b> 읽기</label>
-  <div class="row">
-    <button id="recSample" class="sub">● 녹음 시작</button>
-    <div class="file"><input id="sampleFile" type="file" accept="audio/*"><span>또는 파일 선택</span></div>
-  </div>
-  <p class="hint" id="sampleInfo"></p>
-  <audio id="samplePlay" controls style="display:none"></audio>
-
-  <label>② 동의 문장 녹음 — 아래 문장을 또박또박 그대로 읽기</label>
-  <div id="consentText" style="background:#fff7e0;border:1px solid #f0dca0;border-radius:10px;padding:10px;font-weight:600">나는 이 음성의 소유자이며 구글이 이 음성을 사용하여 음성 합성 모델을 생성할 것을 허용합니다.</div>
-  <div class="gap"></div>
-  <div class="row">
-    <button id="recConsent" class="sub">● 녹음 시작</button>
-    <div class="file"><input id="consentFile" type="file" accept="audio/*"><span>또는 파일 선택</span></div>
-  </div>
-  <p class="hint" id="consentInfo"></p>
-  <audio id="consentPlay" controls style="display:none"></audio>
-
-  <div class="gap"></div>
-  <button id="cloneBtn">내 목소리 만들기</button>
-  <div id="cStatus" class="status"></div>
-  <p class="hint" id="myVoiceInfo"></p>
-  <button id="deleteVoiceBtn" class="sub" style="display:none;margin-top:6px">만든 내 목소리 삭제</button>
 </section>
 
 <section>
@@ -141,7 +101,6 @@
   </div>
 </section>
 
-<p class="hint" style="text-align:center">목소리를 복제하지 않고, Google의 기본 AI 음성 중 분위기가 비슷한 것을 골라 읽습니다.</p>
 </main>
 
 <script>
@@ -157,7 +116,8 @@ const VOICES = {
   Achernar:["여","부드러움"], Gacrux:["여","성숙함"], Pulcherrima:["여","적극적"], Vindemiatrix:["여","온화함"],
   Sulafat:["여","따뜻함"],
 };
-const DEFAULT_STYLE = "차분하고 따뜻하게, 여유 있는 속도로";
+const DEFAULT_VOICE = "Vindemiatrix";
+const DEFAULT_STYLE = "차분하고 온화한 성인 여성 톤으로, 이야기하듯 나직하고 따뜻하게 낭독하세요. 문장 끝은 부드럽게 맺고 일정한 호흡과 여유 있는 속도로 신뢰감을 전파하듯 말하세요.";
 const $ = id => document.getElementById(id);
 const store = window.localStorage;
 
@@ -166,44 +126,32 @@ for (const [n,[g,d]] of Object.entries(VOICES)) {
   const o = document.createElement("option"); o.value = n; o.textContent = `${n} (${g}, ${d})`; $("voice").append(o);
 }
 $("key").value = store.getItem("vr_key") || "";
-function myVoice() { try { return JSON.parse(store.getItem("vr_myvoice") || "null"); } catch { return null; } }
-function showMyVoice() {
-  const mv = myVoice(), sel = $("voice");
-  [...sel.options].filter(o => /^voice(key)?_/.test(o.value)).forEach(o => o.remove());
-  if (mv) {
-    const o = document.createElement("option"); o.value = mv.id; o.textContent = "★ 내 목소리 (직접 녹음)"; sel.prepend(o);
-    $("myVoiceInfo").textContent = `✔ 내 목소리가 준비되어 있습니다 (${mv.created} 생성). 위 'AI 기본 음성'에서 ★ 내 목소리를 고르면 됩니다.`;
-    $("deleteVoiceBtn").style.display = "block";
-  } else { $("myVoiceInfo").textContent = ""; $("deleteVoiceBtn").style.display = "none"; }
+if (store.getItem("vr_defaults") !== "2") {   // 새 기본값을 한 번 적용 (예전 저장값 초기화)
+  ["vr_voice","vr_style","vr_yt","vr_analysis","vr_myvoice"].forEach(k => store.removeItem(k));
+  store.setItem("vr_defaults", "2");
 }
-showMyVoice();
-$("voice").value = store.getItem("vr_voice") || "Charon";
-if (!$("voice").value) $("voice").value = "Charon";
-$("style").value = store.getItem("vr_style") || DEFAULT_STYLE;
-$("yt").value = store.getItem("vr_yt") || "";
+$("voice").value = store.getItem("vr_voice") || DEFAULT_VOICE;
+if (!$("voice").value) $("voice").value = DEFAULT_VOICE;
+$("style").value = store.getItem("vr_style") ?? DEFAULT_STYLE;
+$("resetBtn").onclick = () => { $("voice").value = DEFAULT_VOICE; $("style").value = DEFAULT_STYLE; save(); };
 { const m = store.getItem("vr_model");   // 예전 버전의 2.5 모델 저장값은 자동으로 전환
   if (m && m !== "auto" && !m.startsWith("gemini-2.5")) { const o = document.createElement("option"); o.value = o.textContent = m; $("model").append(o); $("model").value = m; }
   else $("model").value = "auto"; }
 $("modelCustom").value = store.getItem("vr_modelCustom") || "";
 $("script").value = store.getItem("vr_script") || "";
-$("analysis").textContent = store.getItem("vr_analysis") || "";
 updateCount();
 
 function save() {
   if ($("remember").checked) store.setItem("vr_key", $("key").value.trim()); else store.removeItem("vr_key");
   store.setItem("vr_voice", $("voice").value); store.setItem("vr_style", $("style").value);
-  store.setItem("vr_yt", $("yt").value); store.setItem("vr_model", $("model").value);
+  store.setItem("vr_model", $("model").value);
   store.setItem("vr_modelCustom", $("modelCustom").value);
   try { store.setItem("vr_script", $("script").value); } catch (e) {}
 }
-["key","voice","style","yt","model","modelCustom","remember"].forEach(id => $(id).addEventListener("change", save));
+["key","voice","style","model","modelCustom","remember"].forEach(id => $(id).addEventListener("change", save));
 $("script").addEventListener("input", () => { updateCount(); clearTimeout(window._st); window._st = setTimeout(save, 800); });
 function updateCount() { $("count").textContent = $("script").value.length.toLocaleString() + "자"; }
 
-$("refFile").addEventListener("change", () => {
-  const f = $("refFile").files[0];
-  $("refName").textContent = f ? `✔ ${f.name} (${(f.size/1048576).toFixed(1)}MB)` : "눌러서 녹음 파일 선택";
-});
 $("txtFile").addEventListener("change", async () => {
   const f = $("txtFile").files[0]; if (!f) return;
   const buf = await f.arrayBuffer();
@@ -221,12 +169,8 @@ function status(msg, kind="") {
   const s = $(statusBox); s.style.display = "block"; s.className = "status " + kind; s.textContent = msg;
   s.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
-function youtubeUrl(u) {   // 공유 링크(si= 등)를 표준 주소로 정리
-  const m = /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/.exec(u);
-  return m ? "https://www.youtube.com/watch?v=" + m[1] : null;
-}
 function progress(v) { const p = $("prog"); p.style.display = v == null ? "none" : "block"; if (v != null) p.value = v; }
-function busy(on) { ["analyzeBtn","previewBtn","makeBtn","cloneBtn"].forEach(id => $(id).disabled = on); }
+function busy(on) { ["previewBtn","makeBtn"].forEach(id => $(id).disabled = on); }
 
 // ---------- Gemini 호출
 function key() {
@@ -264,14 +208,6 @@ async function ttsModel() {
   if (!tts.length) throw new Error("이 API 키로 쓸 수 있는 음성(TTS) 모델이 없습니다. AI Studio에서 키를 확인해 주세요.");
   return tts[0];
 }
-async function analysisModel() {
-  const all = await listModels();
-  if (all.includes("gemini-flash-latest")) return "gemini-flash-latest";
-  const bad = /tts|image|live|audio|embed|exp|thinking|robotics|computer|learnlm|gemma/i;
-  const pick = all.filter(n => /^gemini-[\d.]+-flash/.test(n) && !bad.test(n)).sort(byNewest);
-  if (!pick.length) throw new Error("분석에 쓸 수 있는 Gemini 모델을 찾지 못했습니다.");
-  return pick[0];
-}
 
 async function callGemini(m, body, tries = 4) {
   for (let i = 0; ; i++) {
@@ -303,169 +239,6 @@ function b64(buf) {
 }
 function unb64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
 
-// ---------- 1) 목소리 분석
-$("analyzeBtn").onclick = async () => {
-  statusBox = "aStatus"; busy(true);
-  try {
-    key();
-    const yt = $("yt").value.trim(), f = $("refFile").files[0];
-    let media;
-    if (f) {
-      if (f.size > 18 * 1048576) throw new Error("녹음 파일이 너무 큽니다(18MB 이하). 1~2분 정도로 잘라서 넣어 주세요.");
-      const mime = f.type || (/\.m4a$/i.test(f.name) ? "audio/mp4" : "audio/mpeg");
-      media = { inlineData: { mimeType: mime, data: b64(await f.arrayBuffer()) } };
-    } else if (yt) {
-      const url = youtubeUrl(yt);
-      if (!url) throw new Error("유튜브 링크가 맞는지 확인해 주세요.");
-      // 토큰 절약: 앞 2분만, 낮은 화질로 분석
-      media = { fileData: { fileUri: url }, videoMetadata: { startOffset: "0s", endOffset: "120s" } };
-    } else throw new Error("유튜브 링크를 넣거나 녹음 파일을 선택해 주세요.");
-    status(f ? "녹음을 듣고 분석하는 중…" : "유튜브 영상을 듣고 분석하는 중… (1~2분 걸릴 수 있어요)");
-    const catalog = Object.entries(VOICES).map(([n,[g,d]]) => `- ${n}: ${g}성, ${d}`).join("\n");
-    const prompt = `이 ${f ? "녹음" : "영상"} 속 주된 화자의 목소리를 분석해 주세요. 목소리를 복제하려는 것이 아니라, 아래 기본 음성 중 분위기가 가장 비슷한 것을 고르고 낭독 스타일을 설명하려는 것입니다.
-
-선택 가능한 음성:
-${catalog}
-
-다음 JSON으로만 답하세요:
-{"summary": "성별·연령대·음높이·음색·말 속도·호흡 특징을 한국어 2~3문장으로",
- "voice": "위 목록의 이름 하나", "alternatives": ["두 번째 후보", "세 번째 후보"],
- "style": "TTS에 줄 짧은 낭독 스타일. 한국어 20자 안팎의 짧은 구절 하나 (예: 낮고 따뜻하게, 천천히 또박또박). 긴 문장 금지"}`;
-    const am = await analysisModel();
-    const res = await callGemini(am, {
-      contents: [{ parts: [media, { text: prompt }] }],
-      generationConfig: { responseMimeType: "application/json", mediaResolution: "MEDIA_RESOLUTION_LOW" },
-    });
-    const txt = res.candidates[0].content.parts.map(p => p.text || "").join("");
-    const d = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1));
-    if (VOICES[d.voice]) $("voice").value = d.voice;
-    if (d.style) $("style").value = d.style;
-    const alt = (d.alternatives || []).filter(v => VOICES[v]).join(", ");
-    const info = `🔎 ${d.summary || ""}\n추천 음성: ${d.voice}${alt ? `  (다른 후보: ${alt})` : ""}`;
-    $("analysis").textContent = info; store.setItem("vr_analysis", info);
-    save();
-    status("분석 완료! 음성과 스타일을 자동으로 맞췄습니다. 4번에서 미리 들어 보세요.", "ok");
-  } catch (e) { status(e.message, "err"); }
-  busy(false);
-};
-
-// ---------- ★ 진짜 내 목소리 (Voice replication)
-const clips = { sample: null, consent: null };   // 24kHz 모노 16bit WAV (Uint8Array)
-let recorder = null;
-
-async function toWav24k(blob, maxSec) {   // 어떤 녹음 형식이든 24kHz 모노 16bit WAV로
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new Ctx();
-  let buf;
-  try { buf = await ctx.decodeAudioData(await blob.arrayBuffer()); }
-  catch { throw new Error("이 녹음 파일을 읽을 수 없습니다. 휴대폰 기본 '음성 녹음' 앱의 m4a 파일이나 이 페이지의 녹음 버튼을 써 주세요."); }
-  finally { ctx.close && ctx.close(); }
-  const dur = Math.min(buf.duration, maxSec);
-  const off = new OfflineAudioContext(1, Math.ceil(dur * 24000), 24000);
-  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
-  const f = (await off.startRendering()).getChannelData(0);
-  let peak = 0; for (const x of f) peak = Math.max(peak, Math.abs(x));
-  const gain = peak > 0 && peak < 0.5 ? 0.9 / peak : 1;      // 너무 작게 녹음된 경우 키움
-  const pcm = new Int16Array(f.length);
-  for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i] * gain)) * 32767;
-  const wavBlob = wav([new Uint8Array(pcm.buffer)], 24000);
-  return { bytes: new Uint8Array(await wavBlob.arrayBuffer()), sec: dur, blob: wavBlob, cut: buf.duration > maxSec };
-}
-
-async function setClip(kind, blob) {
-  const info = $(kind + "Info"), play = $(kind + "Play");
-  info.textContent = "변환 중…";
-  try {
-    const r = await toWav24k(blob, kind === "sample" ? 30 : 20);
-    if (kind === "sample" && r.sec < 10) { clips.sample = null; throw new Error(`${r.sec.toFixed(0)}초로 너무 짧아요. 10초 이상 녹음해 주세요.`); }
-    clips[kind] = r.bytes;
-    info.textContent = `✔ ${r.sec.toFixed(0)}초 준비됨${r.cut ? " (앞 30초만 사용)" : ""} — 아래에서 들어 보세요.`;
-    play.src = URL.createObjectURL(r.blob); play.style.display = "block";
-  } catch (e) { info.textContent = "⚠ " + e.message; play.style.display = "none"; }
-}
-
-function recButton(kind, maxSec) {
-  const btn = $(kind === "sample" ? "recSample" : "recConsent");
-  btn.onclick = async () => {
-    if (recorder && recorder.state === "recording") { recorder.stop(); return; }
-    if (recorder) return;
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
-    catch { $(kind + "Info").textContent = "⚠ 마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 허용하거나, 녹음 앱으로 녹음한 파일을 선택해 주세요."; return; }
-    const parts = []; recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = e => e.data.size && parts.push(e.data);
-    const t0 = Date.now();
-    const tick = setInterval(() => {
-      const sec = Math.floor((Date.now() - t0) / 1000);
-      btn.textContent = `■ 녹음 중 ${sec}초 (누르면 정지)`;
-      if (sec >= maxSec) recorder.stop();
-    }, 250);
-    recorder.onstop = async () => {
-      clearInterval(tick); stream.getTracks().forEach(t => t.stop());
-      btn.textContent = "● 다시 녹음"; recorder = null;
-      await setClip(kind, new Blob(parts, { type: parts[0]?.type || "audio/webm" }));
-    };
-    recorder.start(); btn.textContent = "■ 녹음 중 0초 (누르면 정지)";
-  };
-}
-recButton("sample", 30); recButton("consent", 20);
-$("sampleFile").onchange = () => $("sampleFile").files[0] && setClip("sample", $("sampleFile").files[0]);
-$("consentFile").onchange = () => $("consentFile").files[0] && setClip("consent", $("consentFile").files[0]);
-
-async function cloneModel() {   // 목소리 재현을 지원하는 모델
-  const tts = (await listModels()).filter(n => /tts/i.test(n));
-  return ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"].find(n => tts.includes(n)) || tts.sort(byNewest)[0] || "gemini-3.8-flash-tts";
-}
-
-$("cloneBtn").onclick = async () => {
-  statusBox = "cStatus"; busy(true);
-  try {
-    key();
-    if (!clips.sample) throw new Error("① 목소리 샘플(10~30초)을 먼저 녹음해 주세요.");
-    if (!clips.consent) throw new Error("② 동의 문장을 녹음해 주세요.");
-    status("목소리를 만드는 중… (본인 확인 검증 포함, 1분 정도 걸릴 수 있어요)");
-    const res = await callGemini("https://generativelanguage.googleapis.com/v1beta/voices", {
-      store: true,
-      voice: {
-        model: await cloneModel(), type: "replicated", display_name: "내 목소리",
-        replicated: {
-          source_audio: { mime_type: "audio/wav", data: b64(clips.sample) },
-          consent_audio: { mime_type: "audio/wav", data: b64(clips.consent) },
-        },
-      },
-    }, 1);
-    let id = null;
-    (function walk(o) { if (id || !o) return;
-      if (typeof o === "string") { if (/^voice(key)?_/.test(o)) id = o; return; }
-      if (typeof o === "object") Object.values(o).forEach(walk); })(res);
-    if (!id) throw new Error("목소리 ID를 받지 못했습니다: " + JSON.stringify(res).slice(0, 200));
-    const d = new Date();
-    store.setItem("vr_myvoice", JSON.stringify({ id, created: `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()}` }));
-    showMyVoice(); $("voice").value = id;
-    $("style").value = "";   // 내 목소리는 스타일 없이 먼저 들어 보는 것이 권장됨
-    save();
-    status("완료! 'AI 기본 음성'이 ★ 내 목소리로 바뀌었습니다. 4번에서 미리 들어 보세요.", "ok");
-  } catch (e) {
-    let msg = e.message;
-    if (/tier|billing|paid|결제|권한/i.test(msg)) msg += "\n\n→ 결제가 연결된 유료 API 키가 필요합니다. aistudio.google.com 에서 결제(Billing)를 연결해 주세요.";
-    else if (/verif|consent|synthetic|watermark/i.test(msg)) msg += "\n\n→ 본인 확인에 실패했습니다. 조용한 곳에서 두 녹음을 같은 사람이 다시 녹음해 주세요. 동의 문장은 화면 그대로 읽어야 합니다.";
-    status(msg, "err");
-  }
-  busy(false);
-};
-
-$("deleteVoiceBtn").onclick = async () => {
-  const mv = myVoice(); if (!mv) return;
-  statusBox = "cStatus";
-  if (!window.confirm || !confirm("만든 내 목소리를 삭제할까요? 다시 쓰려면 녹음부터 다시 해야 합니다.")) return;
-  try {
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/voices/" + encodeURIComponent(mv.id), { method: "DELETE", headers: { "x-goog-api-key": key() } });
-    if (!r.ok && r.status !== 404) throw new Error("삭제 실패 (" + r.status + ")");
-    store.removeItem("vr_myvoice"); showMyVoice(); $("voice").value = "Charon"; save();
-    status("내 목소리를 삭제했습니다.", "ok");
-  } catch (e) { status(e.message, "err"); }
-};
-
 // ---------- 2) 음성 생성
 function splitScript(text, limit = CHUNK) {
   const pieces = [];
@@ -492,13 +265,12 @@ function splitScript(text, limit = CHUNK) {
 let useInteractions = true;
 async function ttsChunk(text) {
   const style = $("style").value.trim(), voice = $("voice").value, m = await ttsModel();
-  const custom = /^voice(key)?_/.test(voice);
-  if (useInteractions || custom) {
+  if (useInteractions) {
     try {
       const content = { type: "text", text };
       if (style) content.annotations = [{ type: "speech_metadata", style }];
       const res = await callGemini("https://generativelanguage.googleapis.com/v1beta/interactions", {
-        model: custom ? await cloneModel() : m,
+        model: m,
         input: [{ type: "user_input", content: [content] }],
         response_format: { type: "audio" },
         generation_config: { speech_config: [{ voice }] },
@@ -507,7 +279,7 @@ async function ttsChunk(text) {
       if (!data) throw new Error("no audio");
       return decodeAudio(unb64(data));
     } catch (e) {
-      if (custom || /권한 없음|사용량 한도|인터넷/.test(e.message)) throw custom && e.message === "no audio" ? new Error("내 목소리로 음성을 받지 못했습니다. 다시 해 보세요.") : e;   // 키·한도 문제는 그대로 알림
+      if (/권한 없음|사용량 한도|인터넷/.test(e.message)) throw e;   // 키·한도 문제는 그대로 알림
       useInteractions = false;                                 // 이 방식이 안 되면 아래 방식으로
     }
   }
