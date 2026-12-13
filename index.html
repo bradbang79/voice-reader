@@ -31,9 +31,9 @@
   .file { position:relative; }
   .file input { position:absolute; inset:0; opacity:0; }
   .file span { display:block; padding:11px 12px; border:1px dashed var(--line); border-radius:10px; text-align:center; color:var(--muted); font-size:14px; }
-  #status { white-space:pre-wrap; font-size:14px; background:#f0f3f9; border-radius:10px; padding:10px; margin-top:10px; display:none; }
-  #status.err { background:#fdecea; color:var(--err); }
-  #status.ok { background:#e8f5ee; color:var(--ok); }
+  .status { white-space:pre-wrap; font-size:14px; background:#f0f3f9; border-radius:10px; padding:10px; margin-top:10px; display:none; }
+  .status.err { background:#fdecea; color:var(--err); }
+  .status.ok { background:#e8f5ee; color:var(--ok); }
   progress { width:100%; height:10px; margin-top:8px; display:none; }
   audio { width:100%; margin-top:10px; }
   #result { display:none; }
@@ -64,6 +64,7 @@
   <div class="file"><input id="refFile" type="file" accept="audio/*,video/*"><span id="refName">눌러서 녹음 파일 선택</span></div>
   <div class="gap"></div>
   <button id="analyzeBtn" class="sub">목소리 분석해서 자동 설정</button>
+  <div id="aStatus" class="status"></div>
   <p class="hint">AI 분석이라 누를 때마다 사용량(토큰)이 조금 듭니다. 결과는 이 휴대폰에 저장되니 처음 한 번만 누르면 됩니다.</p>
   <p class="hint" id="analysis"></p>
 
@@ -98,7 +99,7 @@
     <button id="makeBtn">전체 음성 파일 만들기</button>
   </div>
   <progress id="prog" max="1" value="0"></progress>
-  <div id="status"></div>
+  <div id="status" class="status"></div>
   <div id="result">
     <audio id="player" controls></audio>
     <div class="gap"></div>
@@ -171,7 +172,15 @@ $("txtFile").addEventListener("change", async () => {
 });
 
 // ---------- 상태 표시
-function status(msg, kind="") { const s = $("status"); s.style.display = "block"; s.className = kind; s.textContent = msg; }
+let statusBox = "status";   // 지금 작업 중인 칸 바로 아래에 메시지 표시
+function status(msg, kind="") {
+  const s = $(statusBox); s.style.display = "block"; s.className = "status " + kind; s.textContent = msg;
+  s.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+function youtubeUrl(u) {   // 공유 링크(si= 등)를 표준 주소로 정리
+  const m = /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/.exec(u);
+  return m ? "https://www.youtube.com/watch?v=" + m[1] : null;
+}
 function progress(v) { const p = $("prog"); p.style.display = v == null ? "none" : "block"; if (v != null) p.value = v; }
 function busy(on) { ["analyzeBtn","previewBtn","makeBtn"].forEach(id => $(id).disabled = on); }
 
@@ -215,8 +224,9 @@ function unb64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); f
 
 // ---------- 1) 목소리 분석
 $("analyzeBtn").onclick = async () => {
-  busy(true);
+  statusBox = "aStatus"; busy(true);
   try {
+    key();
     const yt = $("yt").value.trim(), f = $("refFile").files[0];
     let media;
     if (f) {
@@ -224,9 +234,10 @@ $("analyzeBtn").onclick = async () => {
       const mime = f.type || (/\.m4a$/i.test(f.name) ? "audio/mp4" : "audio/mpeg");
       media = { inlineData: { mimeType: mime, data: b64(await f.arrayBuffer()) } };
     } else if (yt) {
-      if (!/youtu\.?be/.test(yt)) throw new Error("유튜브 링크가 맞는지 확인해 주세요.");
+      const url = youtubeUrl(yt);
+      if (!url) throw new Error("유튜브 링크가 맞는지 확인해 주세요.");
       // 토큰 절약: 앞 2분만, 낮은 화질로 분석
-      media = { fileData: { fileUri: yt }, videoMetadata: { startOffset: "0s", endOffset: "120s" } };
+      media = { fileData: { fileUri: url }, videoMetadata: { startOffset: "0s", endOffset: "120s" } };
     } else throw new Error("유튜브 링크를 넣거나 녹음 파일을 선택해 주세요.");
     status(f ? "녹음을 듣고 분석하는 중…" : "유튜브 영상을 듣고 분석하는 중… (1~2분 걸릴 수 있어요)");
     const catalog = Object.entries(VOICES).map(([n,[g,d]]) => `- ${n}: ${g}성, ${d}`).join("\n");
@@ -306,7 +317,7 @@ function wav(chunks, rate) {
 
 let lastBlob = null, lastName = "";
 async function generate(preview) {
-  busy(true); $("result").style.display = "none";
+  statusBox = "status"; busy(true); $("result").style.display = "none";
   try {
     key();
     let text = $("script").value.trim();
@@ -337,13 +348,13 @@ $("previewBtn").onclick = () => generate(true);
 $("makeBtn").onclick = () => generate(false);
 
 $("downloadBtn").onclick = () => {
-  if (!lastBlob) return;
+  if (!lastBlob) return; statusBox = "status";
   const a = document.createElement("a"); a.href = URL.createObjectURL(lastBlob); a.download = lastName;
   document.body.append(a); a.click(); a.remove();
   status("저장했습니다. 휴대폰의 '내 파일 → 다운로드' 폴더에서 찾을 수 있어요.", "ok");
 };
 $("shareBtn").onclick = async () => {
-  if (!lastBlob) return;
+  if (!lastBlob) return; statusBox = "status";
   const file = new File([lastBlob], lastName, { type: "audio/wav" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: lastName }); } catch {}
