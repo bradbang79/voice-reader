@@ -103,6 +103,7 @@
 
 </main>
 
+<script src="lame.min.js"></script>
 <script>
 const API = m => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`;
 const RATE = 24000, CHUNK = 1200;
@@ -352,16 +353,36 @@ function cleanEdges(bytes, rate) {
   return new Uint8Array(out.buffer);
 }
 
-function wav(chunks, rate) {
-  const gap = new Uint8Array(Math.round(rate * 0.6) * 2);   // 조각 사이 0.6초 쉼
-  const parts = []; chunks.forEach((c, i) => { if (i) parts.push(gap); parts.push(c); });
-  const len = parts.reduce((a, p) => a + p.length, 0);
-  const h = new DataView(new ArrayBuffer(44));
+function joinPcm(chunks, rate) {   // 조각을 이어 붙이고 사이에 0.6초 쉼
+  const gap = Math.round(rate * 0.6);
+  const total = chunks.reduce((a, c) => a + (c.length >> 1), 0) + gap * Math.max(0, chunks.length - 1);
+  const pcm = new Int16Array(total); let o = 0;
+  chunks.forEach((c, i) => {
+    if (i) o += gap;
+    pcm.set(new Int16Array(c.buffer.slice(c.byteOffset, c.byteOffset + (c.length & ~1))), o); o += c.length >> 1;
+  });
+  return pcm;
+}
+function wavBlob(pcm, rate) {
+  const len = pcm.length * 2, h = new DataView(new ArrayBuffer(44));
   const w = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
   w(0,"RIFF"); h.setUint32(4, 36 + len, true); w(8,"WAVE"); w(12,"fmt "); h.setUint32(16,16,true);
   h.setUint16(20,1,true); h.setUint16(22,1,true); h.setUint32(24,rate,true); h.setUint32(28,rate*2,true);
   h.setUint16(32,2,true); h.setUint16(34,16,true); w(36,"data"); h.setUint32(40,len,true);
-  return new Blob([h.buffer, ...parts], { type: "audio/wav" });
+  return new Blob([h.buffer, pcm.buffer], { type: "audio/wav" });
+}
+async function mp3Blob(pcm, rate) {   // 휴대폰 어디서나 열리는 MP3로 변환
+  const enc = new lamejs.Mp3Encoder(1, rate, 64), out = [], step = 1152 * 200;
+  for (let i = 0; i < pcm.length; i += step) {
+    for (let j = i; j < Math.min(i + step, pcm.length); j += 1152) {
+      const b = enc.encodeBuffer(pcm.subarray(j, Math.min(j + 1152, pcm.length)));
+      if (b.length) out.push(new Uint8Array(b));
+    }
+    progress(Math.min(1, (i + step) / pcm.length));
+    await new Promise(r => setTimeout(r, 0));   // 화면이 멈추지 않도록
+  }
+  const f = enc.flush(); if (f.length) out.push(new Uint8Array(f));
+  return new Blob(out, { type: "audio/mpeg" });
 }
 
 let lastBlob = null, lastName = "";
@@ -382,11 +403,14 @@ async function generate(preview) {
       const r = await ttsChunk(chunks[i]); out.push(cleanEdges(r.pcm, r.rate)); rate = r.rate;
       progress((i + 1) / chunks.length);
     }
-    lastBlob = wav(out, rate);
-    lastName = (preview ? "미리듣기" : ($("fname").value.trim() || "대본낭독")) + ".wav";
+    const pcm = joinPcm(out, rate);
+    let ext = "mp3";
+    if (window.lamejs) { status("MP3 파일로 변환 중…"); lastBlob = await mp3Blob(pcm, rate); }
+    else { lastBlob = wavBlob(pcm, rate); ext = "wav"; }
+    lastName = (preview ? "미리듣기" : ($("fname").value.trim() || "대본낭독")) + "." + ext;
     const url = URL.createObjectURL(lastBlob);
     $("player").src = url; $("result").style.display = "block";
-    const secs = Math.round((lastBlob.size - 44) / (rate * 2));
+    const secs = Math.round(pcm.length / rate);
     status(`완료! 길이 ${Math.floor(secs/60)}분 ${secs%60}초${preview ? " (미리 듣기)" : ""}. 아래에서 듣고 저장하세요.`, "ok");
     if (preview) $("player").play().catch(() => {});
     save();
@@ -396,15 +420,19 @@ async function generate(preview) {
 $("previewBtn").onclick = () => generate(true);
 $("makeBtn").onclick = () => generate(false);
 
-$("downloadBtn").onclick = () => {
+$("downloadBtn").onclick = async () => {
   if (!lastBlob) return; statusBox = "status";
-  const a = document.createElement("a"); a.href = URL.createObjectURL(lastBlob); a.download = lastName;
+  let href = URL.createObjectURL(lastBlob);
+  if (/SamsungBrowser/i.test(navigator.userAgent)) {   // 삼성 인터넷은 blob 저장이 불안정 → data 주소로 저장
+    href = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(lastBlob); });
+  }
+  const a = document.createElement("a"); a.href = href; a.download = lastName; a.type = lastBlob.type;
   document.body.append(a); a.click(); a.remove();
-  status("저장했습니다. 휴대폰의 '내 파일 → 다운로드' 폴더에서 찾을 수 있어요.", "ok");
+  status(`'${lastName}' 저장했습니다. 휴대폰의 '내 파일 → 다운로드' 폴더에서 찾을 수 있어요.\n저장이 안 되면 [📤 공유]를 눌러 '내 파일'이나 카톡으로 보내 주세요.`, "ok");
 };
 $("shareBtn").onclick = async () => {
   if (!lastBlob) return; statusBox = "status";
-  const file = new File([lastBlob], lastName, { type: "audio/wav" });
+  const file = new File([lastBlob], lastName, { type: lastBlob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: lastName }); } catch {}
   } else status("이 브라우저는 바로 공유를 지원하지 않습니다. [파일 저장] 후 공유해 주세요.", "err");
