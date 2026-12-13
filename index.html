@@ -48,6 +48,14 @@
   <p>대본을 넣으면 AI 음성으로 읽어서 음성 파일로 만들어 줍니다</p>
 </header>
 <main>
+<section id="inapp" style="display:none;background:#fff4e5;border-color:#f3c77a">
+  <h2 style="color:#9a5b00">⚠ 카카오톡 안에서 열렸어요</h2>
+  <p style="margin:0 0 10px">카카오톡 안의 화면에서는 <b>파일 저장·공유가 되지 않습니다.</b> 아래 버튼을 눌러 크롬이나 삼성 인터넷으로 열어 주세요.</p>
+  <button id="openExtBtn">크롬 / 삼성 인터넷으로 열기</button>
+  <div class="gap"></div>
+  <button id="openChromeBtn" class="sub">크롬으로 열기 (위 버튼이 안 될 때)</button>
+  <p class="hint">그래도 안 되면: 오른쪽 위(또는 아래) <b>⋮ 메뉴 → '다른 브라우저로 열기'</b>를 눌러 주세요.</p>
+</section>
 
 <section id="keySec">
   <h2><span class="n">1</span>Gemini API 키</h2>
@@ -121,6 +129,33 @@ const DEFAULT_VOICE = "Vindemiatrix";
 const DEFAULT_STYLE = "차분하고 온화한 성인 여성 톤으로, 이야기하듯 나직하고 따뜻하게 낭독하세요. 문장 끝은 부드럽게 맺고 일정한 호흡과 여유 있는 속도로 신뢰감을 전파하듯 말하세요.";
 const $ = id => document.getElementById(id);
 const store = window.localStorage;
+
+// ---------- 카톡 등 앱 안의 브라우저 감지 → 일반 브라우저로 열기
+const UA = navigator.userAgent;
+const isKakao = /KAKAOTALK/i.test(UA);
+const inApp = isKakao || /NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|DaumApps|BAND\/|; wv\)/i.test(UA);
+function openChrome() {
+  location.href = "intent://" + location.href.replace(/^https?:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;end";
+}
+function openExternal() {
+  if (isKakao) location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href);
+  else if (/Line\//i.test(UA)) location.href = location.href + (location.search ? "&" : "?") + "openExternalBrowser=1";
+  else openChrome();
+}
+if (inApp) {
+  document.getElementById("inapp").style.display = "block";
+  document.getElementById("openExtBtn").onclick = openExternal;
+  document.getElementById("openChromeBtn").onclick = openChrome;
+  try {   // 카톡이면 자동으로 한 번 외부 브라우저로
+    if (isKakao && !sessionStorage.getItem("vr_ext")) { sessionStorage.setItem("vr_ext", "1"); openExternal(); }
+  } catch {}
+}
+function inAppWarn() {
+  if (!inApp) return false;
+  status("카카오톡 등 앱 안의 화면에서는 저장·공유가 안 됩니다. 맨 위의 [크롬 / 삼성 인터넷으로 열기]를 눌러 주세요.\n(새로 열린 브라우저에서 음성을 다시 만들어야 합니다)", "err");
+  document.getElementById("inapp").scrollIntoView({ behavior: "smooth" });
+  return true;
+}
 
 // ---------- 초기화
 for (const [n,[g,d]] of Object.entries(VOICES)) {
@@ -422,6 +457,7 @@ $("makeBtn").onclick = () => generate(false);
 
 $("downloadBtn").onclick = async () => {
   if (!lastBlob) return; statusBox = "status";
+  if (inAppWarn()) return;
   let href = URL.createObjectURL(lastBlob);
   if (/SamsungBrowser/i.test(navigator.userAgent)) {   // 삼성 인터넷은 blob 저장이 불안정 → data 주소로 저장
     href = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(lastBlob); });
@@ -432,6 +468,7 @@ $("downloadBtn").onclick = async () => {
 };
 $("shareBtn").onclick = async () => {
   if (!lastBlob) return; statusBox = "status";
+  if (inAppWarn()) return;
   const file = new File([lastBlob], lastName, { type: lastBlob.type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: lastName }); } catch {}
